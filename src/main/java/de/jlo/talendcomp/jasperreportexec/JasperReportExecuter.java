@@ -24,10 +24,12 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.StringTokenizer;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.apache.commons.io.IOUtils;
@@ -41,6 +43,7 @@ import net.sf.jasperreports.engine.JRDataSource;
 import net.sf.jasperreports.engine.JRElementGroup;
 import net.sf.jasperreports.engine.JREllipse;
 import net.sf.jasperreports.engine.JRException;
+import net.sf.jasperreports.engine.JRExpression;
 import net.sf.jasperreports.engine.JRFrame;
 import net.sf.jasperreports.engine.JRGenericElement;
 import net.sf.jasperreports.engine.JRGroup;
@@ -164,6 +167,9 @@ public class JasperReportExecuter {
 	private boolean replaceJrxmlRef = true;
 	private static final Object lock = new Object();
 	private ReportResourceClassLoader resourceClassLoader;
+	private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"]*)\"");
+	/** folders of the main report and all compiled sub reports */
+	private final Set<File> reportDirs = new LinkedHashSet<File>();
 
 	public JasperReportExecuter() {
 		synchronized(lock) {
@@ -357,8 +363,16 @@ public class JasperReportExecuter {
 			outputFile = outputDir + "/" + finalOutputFileNameWithoutExt + "."
 					+ extension;
 		}
+		File file = new File(outputFile);
 		if (createDirIfNecessary) {
-			Util.ensureParentExists(new File(outputFile));
+			Util.ensureParentExists(file);
+		} else if (file.getParentFile().exists() == false) {
+			throw new Exception("Output directory " + file.getParent() + " does not exist!");
+		}
+		// check here, because the exporter outputs create (and empty) the file immediately
+		if (overwriteFiles == false && file.exists()) {
+			throw new Exception("Output file " + outputFile
+					+ " already exists!");
 		}
 	}
 
@@ -438,6 +452,7 @@ public class JasperReportExecuter {
 		File baseDir = new File(jrxmlFilePath).getParentFile();
 		try {
 			addPathToClasspath(baseDir);
+			reportDirs.add(baseDir);
 		} catch (Exception e) {
 			String message = "Failed to add dir: " + baseDir.getAbsolutePath()
 					+ " to classpath. Message: " + e.getMessage();
@@ -479,32 +494,16 @@ public class JasperReportExecuter {
 		if (isMainReport && compiledJasperReport.getQuery() != null) {
 			queryString = compiledJasperReport.getQuery().getText();
 		}
-		if (SectionTypeEnum.BAND.equals(compiledJasperReport.getSectionType())) {
+		// since JasperReports 7 the section type is null if the report does not declare it
+		if (SectionTypeEnum.BAND == SectionTypeEnum.getValueOrDefault(compiledJasperReport.getSectionType())) {
 			// this is a normal report
 			// traverse through the report and gather the sub reports to compile them
 			JRElementsVisitor.visitReport(compiledJasperReport, new JRVisitor() {
 				
 				@Override
 				public void visitSubreport(JRSubreport subreport) {
-					String expression = subreport
-							.getExpression()
-							.getText();
-					expression = expression.replace(".jasper", ".jrxml");
-					StringTokenizer st = new StringTokenizer(expression, "\"");
-					String subReportPath = null;
-					while (st.hasMoreTokens()) {
-						// take the last part of the name
-						subReportPath = st.nextToken().trim();
-					}
 					try {
-						File test = new File(subReportPath);
-						if (test.isAbsolute()) {
-							// recursive call to compile
-							compileReport(subReportPath, false);
-						} else {
-							// recursive call to compile
-							compileReport(currentJrxmlFile.getParent() + "/" + subReportPath, false);
-						}
+						compileSubreport(subreport.getExpression(), currentJrxmlFile);
 					} catch (Exception e) {
 						compileException = e;
 					}
@@ -556,14 +555,7 @@ public class JasperReportExecuter {
 					for (JRPart part : parts) {
 						if (part.getComponent() instanceof SubreportPartComponent) {
 							SubreportPartComponent sr = (SubreportPartComponent) part.getComponent();
-							String expression = sr.getExpression().getText();
-							StringTokenizer st = new StringTokenizer(expression, "\"");
-							String subReportPath = null;
-							while (st.hasMoreTokens()) {
-								// take the last part of the name
-								subReportPath = st.nextToken().trim();
-							}
-							compileReport(currentJrxmlFile.getParent() + "/" + subReportPath, false);
+							compileSubreport(sr.getExpression(), currentJrxmlFile);
 						}
 					}
 				}
@@ -578,14 +570,7 @@ public class JasperReportExecuter {
 							for (JRPart part : parts) {
 								if (part.getComponent() instanceof SubreportPartComponent) {
 									SubreportPartComponent sr = (SubreportPartComponent) part.getComponent();
-									String expression = sr.getExpression().getText();
-									StringTokenizer st = new StringTokenizer(expression, "\"");
-									String subReportPath = null;
-									while (st.hasMoreTokens()) {
-										// take the last part of the name
-										subReportPath = st.nextToken().trim();
-									}
-									compileReport(currentJrxmlFile.getParent() + "/" + subReportPath, false);
+									compileSubreport(sr.getExpression(), currentJrxmlFile);
 								}
 							}
 						}
@@ -597,14 +582,7 @@ public class JasperReportExecuter {
 							for (JRPart part : parts) {
 								if (part.getComponent() instanceof SubreportPartComponent) {
 									SubreportPartComponent sr = (SubreportPartComponent) part.getComponent();
-									String expression = sr.getExpression().getText();
-									StringTokenizer st = new StringTokenizer(expression, "\"");
-									String subReportPath = null;
-									while (st.hasMoreTokens()) {
-										// take the last part of the name
-										subReportPath = st.nextToken().trim();
-									}
-									compileReport(currentJrxmlFile.getParent() + "/" + subReportPath, false);
+									compileSubreport(sr.getExpression(), currentJrxmlFile);
 								}
 							}
 						}
@@ -612,6 +590,65 @@ public class JasperReportExecuter {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Compiles a sub report before the report is filled.
+	 * If the path is not a plain text, the last text of the expression is taken as path
+	 * and compiled if this file exists. All others are compiled in loadSubreport().
+	 */
+	private void compileSubreport(JRExpression expression, File parentJrxmlFile) throws Exception {
+		if (expression == null || expression.getText() == null) {
+			return;
+		}
+		String text = expression.getText().trim();
+		String path = null;
+		Matcher matcher = STRING_LITERAL.matcher(text);
+		while (matcher.find()) {
+			path = matcher.group(1).trim();
+		}
+		if (path == null || path.isEmpty()) {
+			return;
+		}
+		path = path.replace(".jasper", ".jrxml");
+		File file = new File(path);
+		if (file.isAbsolute() == false) {
+			file = new File(parentJrxmlFile.getParentFile(), path);
+		}
+		boolean isPlainText = STRING_LITERAL.matcher(text).matches();
+		if (isPlainText || (path.endsWith(".jrxml") && file.isFile())) {
+			compileReport(file.getPath(), false);
+		}
+	}
+
+	/**
+	 * Provides a sub report while the report is filled, compiles it if needed.
+	 * @param location the evaluated path. If it is relative, the folders of all used reports are searched.
+	 * @return the report or null if there is no jrxml file for it
+	 */
+	private JasperReport loadSubreport(String location) throws Exception {
+		if (location.endsWith(".jasper") == false && location.endsWith(".jrxml") == false) {
+			return null;
+		}
+		String path = location.substring(0, location.lastIndexOf('.')) + ".jrxml";
+		File jrxmlFile = new File(path);
+		if (jrxmlFile.isAbsolute() == false) {
+			for (File dir : reportDirs) {
+				jrxmlFile = new File(dir, path);
+				if (jrxmlFile.isFile()) {
+					break;
+				}
+			}
+		}
+		if (jrxmlFile.isFile() == false) {
+			return null;
+		}
+		compileException = null;
+		compileReport(jrxmlFile.getPath(), false);
+		if (compileException != null) {
+			throw compileException;
+		}
+		return reportMap.get(jrxmlFile.getPath());
 	}
 
 	private String getJasperFileName(String jrxmlFileName) throws Exception {
@@ -631,15 +668,16 @@ public class JasperReportExecuter {
 		if (mainJasperReport == null) {
 			mainJasperReport = (JasperReport)JRLoader.loadObjectFromFile(getJasperFileName(mainJrxmlFile.getAbsolutePath()));
 		}
-		// report compiled
+		// report compiled, sub reports with dynamic paths will be compiled while filling
+		JasperFillManager fillManager = JasperFillManager.getInstance(new SubreportContext(this::loadSubreport));
 		if (dbConnection != null) {
 			if (dbConnection.isClosed()) {
 				throw new Exception("Connection is closed!");
 			}
-			jasperPrint = JasperFillManager.fillReport(mainJasperReport,
+			jasperPrint = fillManager.fill(mainJasperReport,
 					parameterMap, dbConnection);
 		} else if (jrDataSource != null) {
-			jasperPrint = JasperFillManager.fillReport(mainJasperReport,
+			jasperPrint = fillManager.fill(mainJasperReport,
 					parameterMap, jrDataSource);
 		} else {
 			throw new Exception("No Connection or JRDataSource available to fill the report");
@@ -916,10 +954,6 @@ public class JasperReportExecuter {
 					"exportReport failed: Unknown output file format:"
 							+ outputFormat);
 		}
-		if (overwriteFiles == false && new File(outputFile).exists()) {
-			throw new Exception("Output file " + outputFile
-					+ " already exists!");
-		}
 		exporter.setExporterInput(new SimpleExporterInput(jasperPrint));
 		exporter.exportReport();
 	}
@@ -1171,8 +1205,8 @@ public class JasperReportExecuter {
 	 * @throws Exception
 	 */
 	public void setCsvDataSource(String filePath, String charset, String datePattern, String numberPattern, String rowSeparator, String fieldDelimiter, boolean firstRowIsHeader, String fieldList) throws Exception {
-		if (firstRowIsHeader && (fieldList == null || fieldList.trim().isEmpty())) {
-			throw new Exception("Column detection by header is enabled but the given field list is null or empty!");
+		if (firstRowIsHeader == false && (fieldList == null || fieldList.trim().isEmpty())) {
+			throw new Exception("Column detection by header is disabled but the given field list is null or empty!");
 		}
 		if (charset == null) {
 			charset = "UTF-8";

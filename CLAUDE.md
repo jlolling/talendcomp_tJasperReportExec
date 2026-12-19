@@ -3,7 +3,7 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Talend component tJasperReportExec: compiles and runs JasperReports inside a job.
-User-facing behaviour and parameters are described in `README.md` and the manuals in `doc/`.
+User-facing behaviour and parameters are described in the manual `doc/tJasperReportExec.md`; keep it up to date. The PDF and docx in `doc/` are the outdated manual of old versions.
 
 ## Build
 
@@ -12,7 +12,7 @@ mvn clean install                      # test, assemble component(s), copy them 
 mvn test -Dtest=SomeTest#someMethod   # single test class or method
 ```
 
-Java 17; `cimt-talendcomp-maven-plugin` 5.0: the components are assembled in the phase `install`, `mvn package` only builds the jar. `custom_component_folder` is defined in `~/.m2/settings.xml`.
+Java 17 (`<release>17</release>`); `cimt-talendcomp-maven-plugin` 5.0: the components are assembled in the phase `install`, `mvn package` only builds the jar. `custom_component_folder` is defined in `~/.m2/settings.xml`.
 
 ## Structure
 
@@ -21,3 +21,5 @@ Java 17; `cimt-talendcomp-maven-plugin` 5.0: the components are assembled in the
 - Generated at `install`, do not hand-edit: the `<IMPORTS>` block and HEADER `VERSION`/`RELEASE_DATE` in `_java.xml`, and jars in the component folders. Bump the version in `pom.xml`.
 - `com/ibm/icu/util/StringTokenizer.java` is a patched copy of the ICU4J class.
 - The plugin configuration (componentName) sits at plugin level, not inside the execution.
+- Tests: `TestTemplates` translates and compiles the javajet templates, `TestTemplatesGenerated` runs the generated job code with the data sources, output types and options.
+- `CLOSED_LIST` values: templates and library get the item `VALUE` (e.g. PDF version `4`), not the `NAME`; `mock-talend-javajet` does the same since 1.1.

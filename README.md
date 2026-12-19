@@ -9,6 +9,14 @@ This component runs a JasperReport inside a Talend Job.
 * Supports JasperLibrary 7
 
 This component is available on Release section on the right side of this page
-Please take a look in the documentation: https://github.com/jlolling/talendcomp_tJasperReportExec/blob/master/doc/tJasperReportExec.pdf
+
+## Compatibility
+The component needs Java 17 (Talend 8 or [Talaxie](https://talaxie.github.io/)) and reports in the format of JasperReports 7.
+
+## Documentation
+
+- [tJasperReportExec](doc/tJasperReportExec.md): settings, data sources, report parameters, deployment, scenarios, known limitations
+
+[Help page to download and install custom components](https://jan-lolling.de/)
 
 Download Jasper Studio: https://www.jaspersoft.com/products/jaspersoft-community

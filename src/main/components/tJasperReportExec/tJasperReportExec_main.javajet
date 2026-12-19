@@ -79,6 +79,7 @@
 <%		} %>
 		}
 <%  } %>
+		<%=cid%>.setCreateDirIfNecessary(<%=createDirs%>);
 		<%=cid%>.setOutputDir(dir);
 	}
 	<%=cid%>.setOutputFileNameWithoutExt(<%=outputFilename%>);
