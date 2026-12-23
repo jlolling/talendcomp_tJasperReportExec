@@ -11,7 +11,7 @@ This component runs a JasperReport inside a Talend Job.
 This component is available on Release section on the right side of this page
 
 ## Compatibility
-The component needs Java 17 (Talend 8 or [Talaxie](https://talaxie.github.io/)) and reports in the format of JasperReports 7.
+The component needs Java 17 (Talend 8 or [Talaxie](https://talaxie.github.io/) ([talaxie.deilink.fr](https://talaxie.deilink.fr))) and reports in the format of JasperReports 7.
 
 ## Documentation
 
